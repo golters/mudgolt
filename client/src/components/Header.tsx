@@ -1,306 +1,273 @@
+import React, { useLayoutEffect, useRef } from "react"
+import type { Glyph, Npc, Room } from "../../../@types"
 import {
-  Room,
-} from "../../../@types"
-import {
-  DRAW_EVENT,
-  ROOM_UPDATE_EVENT,
-  ERROR_EVENT,
-  CHANGE_MUSIC_EVENT,
-  COMPOSE_EVENT,
-  CLICK_EVENT,
-  CHANGE_BANNER_EVENT,
-  GAME_EVENT,
-  TOOLBAR_UPDATE_EVENT,
-  DRAW_COLOR_EVENT,
-  DRAW_BACK_COLOR_EVENT,
-  LOG_EVENT,
+  BANNER_UPDATE_EVENT, CHANGE_MUSIC_EVENT, CLICK_EVENT, COMPOSE_EVENT, DRAW_EVENT,
+  GAME_UPDATE_EVENT, INPUT_EVENT, LOG_EVENT, MUSIC_UPDATE_EVENT, NPC_UPDATE_EVENT,
+  ROOM_UPDATE_EVENT, TOOLBAR_UPDATE_EVENT, WINDOW_EVENT,
 } from "../../../events"
-import {
-  networkEmitter,
-} from "../network/events"
-import {
-  BANNER_FILL,
-  BANNER_HEIGHT,
-  BANNER_WIDTH,
-  GOLT,
-} from "../../../constants"
-import "./Header.css"
-import React, { useCallback, useEffect, useRef, useState } from "react"
+import { commandEmitter } from "../commands/emitter"
 import { sendEvent } from "../network"
-import {
-  store,
-} from "../store"
+import { networkEmitter } from "../network/events"
+import { store } from "../store"
+import { bannerT, brush, setBrush } from "../store/banner"
+import { stringToGlyphs } from "../utils/glyphs"
+import { historyRows, pushErrorToLog } from "./Terminal"
+import { GridRenderer } from "./GridRenderer"
+import { ART_ROWS, COLUMNS, artRows } from "./grid"
+import { GridWindow, INPUT_ROW, SIZE } from "./windowManager"
+import "./Header.css"
 
-const BANNER_MINIMIZE_STORAGE_KEY = 'headerBannerMinimized'
+function mountGrid(canvas: HTMLCanvasElement, input: HTMLInputElement, log: HTMLElement) {
+  const renderer = new GridRenderer(canvas)
+  const listeners = new AbortController()
+  const { signal } = listeners
+  let room: Room | undefined
+  let art: Glyph[][] = []
+  let portrait: string | undefined
+  let panels: GridWindow[] = []
+  let active: GridWindow | undefined
+  let drag: { panel: GridWindow, x: number, y: number } | undefined
+  let scroll: { start: number, offset: number, moved: boolean } | undefined
+  let draft = ""
+  let hover = -1
+  let offset = 0
+  let frame = 0
+  let inputRow: Glyph[] = []
+  let logDirty = true
 
-import {
-  brush, brushType, brushPrimeCol, brushBackCol, bannerT,
-  setBrush, setBrushPrimeCol, setBrushBackCol, changeBanner,
-} from "../store/banner"
-
-interface BannerProps {
-  banner: string
-  primeColor?: string
-  backColor?: string
-  mode: string
-  rows: number
-}
-
-interface BannerCellState {
-  character: string
-  color: string
-  backColor: string
-  sourceX: number
-  y: number
-  className: string
-}
-
-interface NativeBannerState {
-  cells: HTMLSpanElement[]
-  cellStates: WeakMap<HTMLSpanElement, BannerCellState>
-  colorClasses: Map<string, string>
-  mode: string
-  styleElement: HTMLStyleElement
-}
-
-const nativeBannerStates = new WeakMap<HTMLDivElement, NativeBannerState>()
-
-const getBannerCell = (element: HTMLDivElement, target: EventTarget | null) => {
-  if (!(target instanceof HTMLSpanElement) || target.parentElement !== element) return
-  return nativeBannerStates.get(element)?.cellStates.get(target)
-}
-
-const createBanner = () => {
-  const element = document.createElement("div")
-  element.id = "banner"
-  const styleElement = document.createElement("style")
-  document.head.append(styleElement)
-  nativeBannerStates.set(element, {
-    cells: [],
-    cellStates: new WeakMap(),
-    colorClasses: new Map(),
-    mode: "art",
-    styleElement,
-  })
-  element.addEventListener("contextmenu", event => event.preventDefault())
-
-  element.addEventListener("mousedown", event => {
-    const cell = getBannerCell(element, event.target)
-    const state = nativeBannerStates.get(element)
-    if (!cell || !state) return
-
-    if (event.buttons === 1) {
-      if (state.mode === "art") {
-        if (brushType === "draw") sendEvent(DRAW_EVENT, [cell.sourceX, cell.y, brush])
-        if (brushType === "color") sendEvent(DRAW_COLOR_EVENT, [cell.sourceX, cell.y, brushPrimeCol, brushBackCol])
-      } else if (state.mode === "music") {
-        sendEvent(COMPOSE_EVENT, [cell.sourceX, cell.y, brush])
-      } else if (state.mode === "game") {
-        sendEvent(CLICK_EVENT, [cell.sourceX, cell.y])
-      }
-    } else if (event.buttons === 2) {
-      if (brushType === "draw" || state.mode !== "art") setBrush(cell.character)
-      if (brushType === "color" && state.mode === "art") {
-        setBrushPrimeCol(cell.color)
-        setBrushBackCol(cell.backColor)
-      }
+  function render(now: number) {
+    frame = 0
+    panels = panels.filter(p => !p.closing || p.animation.end > now)
+    const count = renderer.rows - ART_ROWS - 1
+    offset = Math.max(0, Math.min(offset, historyRows.length - count))
+    const end = historyRows.length - offset
+    const chat = historyRows.slice(Math.max(0, end - count), end)
+    if (logDirty) {
+      log.textContent = chat.map(row => row.map(g => g.char).join("")).join("\n")
+      logDirty = false
     }
-  })
-
-  element.addEventListener("mouseover", event => {
-    const target = event.target
-    if (!getBannerCell(element, target) || !(target instanceof HTMLSpanElement)) return
-    target.textContent = brushType === "draw" ? brush : "+"
-    target.style.color = brushType === "color" ? brushPrimeCol : "var(--color-banner-cursor)"
-    target.style.backgroundColor = brushType === "color" ? brushBackCol : "var(--color-banner-cursor-back)"
-  })
-
-  element.addEventListener("mouseout", event => {
-    const target = event.target
-    const cell = getBannerCell(element, target)
-    if (!cell || !(target instanceof HTMLSpanElement)) return
-    target.textContent = cell.character
-    target.style.color = ""
-    target.style.backgroundColor = ""
-  })
-
-  return element
-}
-
-const updateBanner = (element: HTMLDivElement, { banner, primeColor, backColor, mode, rows }: BannerProps) => {
-  const state = nativeBannerStates.get(element)
-  if (!state) return
-  const characters = Array.from(banner)
-  const colors = mode === "art" ? primeColor?.split(",") : undefined
-  const backgroundColors = mode === "art" ? backColor?.split(",") : undefined
-  const cellCount = rows * BANNER_WIDTH
-
-  state.mode = mode
-  if (state.cells.length !== cellCount) {
-    const fragment = document.createDocumentFragment()
-    state.cells = []
-    state.cellStates = new WeakMap()
-    for (let y = 0; y < rows; y += 1) {
-      const rowLength = Math.min(BANNER_WIDTH, Math.max(0, characters.length - y * BANNER_WIDTH))
-      for (let x = 0; x < BANNER_WIDTH; x += 1) {
-        const cell = document.createElement("span")
-        state.cells.push(cell)
-        state.cellStates.set(cell, {
-          character: " ",
-          color: "",
-          backColor: "",
-          sourceX: rowLength - x - 1,
-          y,
-          className: "",
-        })
-        fragment.append(cell)
-      }
-      fragment.append(document.createElement("br"))
-    }
-    element.replaceChildren(fragment)
+    if (renderer.draw(art, chat, inputRow, hover, brush, panels, active, now)) schedule()
   }
 
-  for (let position = 0; position < cellCount; position += 1) {
-    const x = position % BANNER_WIDTH
-    const y = Math.floor(position / BANNER_WIDTH)
-    const index = y * BANNER_WIDTH + BANNER_WIDTH - x - 1
-    const cell = state.cells[position]
-    const cellState = state.cellStates.get(cell)!
-    const character = characters[index] || " "
-    const color = colors?.[index] !== BANNER_FILL ? colors?.[index] || "" : ""
-    const background = backgroundColors?.[index] !== BANNER_FILL ? backgroundColors?.[index] || "" : ""
+  function schedule() {
+    if (!frame && !signal.aborted) frame = requestAnimationFrame(render)
+  }
 
-    if (cellState.character !== character) {
-      cell.textContent = character
-      cellState.character = character
+  function resize() {
+    const viewport = window.visualViewport
+    const height = Math.round(viewport?.height || innerHeight)
+    canvas.style.height = height + "px"
+    renderer.resize(canvas.clientWidth, height)
+    logDirty = true
+    for (const panel of panels) panel.y = Math.min(panel.y, renderer.rows - SIZE)
+    hover = -1
+    schedule()
+  }
+
+  function updateArt() {
+    const alt = bannerT === "music" ? store.music : bannerT === "game" ? store.game : null
+    if (room) art = alt ? artRows(alt.banner) : artRows(room.banner, room.primeColor, room.backColor)
+    schedule()
+  }
+
+  function updateRoom(next: Room) {
+    const changed = room?.id !== next.id
+    room = next
+    updateArt()
+    if (changed) {
+      sendEvent(CHANGE_MUSIC_EVENT, next.id)
+      sendEvent(TOOLBAR_UPDATE_EVENT, next.id)
     }
-    if (cellState.color !== color || cellState.backColor !== background) {
-      cellState.color = color
-      cellState.backColor = background
-      const colorKey = `${color}\u0000${background}`
-      let className = state.colorClasses.get(colorKey)
-      if (!className) {
-        className = `banner-cell-color-${state.colorClasses.size}`
-        const sheet = state.styleElement.sheet as CSSStyleSheet
-        const ruleIndex = sheet.insertRule(`#banner .${className}{}`, sheet.cssRules.length)
-        const rule = sheet.cssRules[ruleIndex] as CSSStyleRule
-        rule.style.color = color
-        rule.style.backgroundColor = background
-        state.colorClasses.set(colorKey, className)
+  }
+
+  function updateLog() {
+    logDirty = true
+    schedule()
+  }
+
+  function edit() {
+    if (active) active.text = input.value
+    else {
+      draft = input.value
+      inputRow = stringToGlyphs(draft).slice(-COLUMNS).map(g => ({ ...g, color: "#0ff" }))
+    }
+    schedule()
+  }
+
+  function focus(panel?: GridWindow) {
+    active = panel
+    input.value = panel ? panel.text : draft
+    input.setAttribute("aria-label", panel ? "Item name" : "Chat or command")
+    input.focus({ preventScroll: true })
+    schedule()
+  }
+
+  function openPanel() {
+    const panel = new GridWindow(portrait)
+    panels.push(panel)
+    hover = -1
+    focus(panel)
+  }
+
+  function closePanel(panel: GridWindow) {
+    panel.close()
+    if (active === panel) focus()
+    schedule()
+  }
+
+  function keydown(event: KeyboardEvent) {
+    if (event.isComposing || event.keyCode === 229) return
+    if (event.key === "Escape") {
+      const panel = active || panels.slice().reverse().find(p => !p.closing)
+      if (panel) closePanel(panel)
+    } else if (event.key === "Enter") {
+      event.preventDefault()
+      const text = input.value.trim()
+      if (!text || event.repeat) return
+      if (active && /\s/.test(text)) {
+        pushErrorToLog("Syntax: makeitem [item name]")
+        return
       }
-      if (cellState.className !== className) {
-        cell.className = className
-        cellState.className = className
+      const message = active ? "/makeitem " + text : text
+      if (active) closePanel(active)
+      else {
+        input.value = ""
+        edit()
       }
+      offset = 0
+      commandEmitter.emit(INPUT_EVENT, message)
+    } else if (event.key === "PageUp" || event.key === "PageDown") {
+      event.preventDefault()
+      offset += (event.key === "PageUp" ? 1 : -1) * (renderer.rows - ART_ROWS - 1)
+      updateLog()
+    } else if (document.activeElement !== input && event.key.length === 1 && !event.metaKey && !event.ctrlKey) {
+      input.focus({ preventScroll: true })
     }
   }
-}
 
-
-
-export const Header: React.FC = () => {
-  const [room, setRoom] = useState<Room | null>(null)
-  const [arttab, setarttab] = useState(true)
-  const [musictab, setmusictab] = useState(false)
-  const [gametab, setgametab] = useState(false)
-  const [minimized, setMinimized] = useState(!!localStorage.getItem(BANNER_MINIMIZE_STORAGE_KEY) || false)
-  const [inGame, setInGame] = useState(!!localStorage.getItem("inGame") || false)
-  const wrapperRef = useRef<HTMLDivElement>(null)
-  const bannerRef = useRef<HTMLDivElement | null>(null)
-  const R = room?.id
-  const banner = bannerT === "music" ? store.music?.banner || room?.banner : bannerT === "game" ? store.game?.banner || "" : room?.banner
-  const bannerRows = room ? Math.min(Math.floor(room.banner.length / BANNER_WIDTH), BANNER_HEIGHT) : 0
-
-  function bannerArt() {
-    changeBanner("art")
-    sendEvent(CHANGE_BANNER_EVENT, R)
-    setarttab(true)
-    setmusictab(false)
-    setgametab(false)
-  }
-  function bannerMusic() {
-    changeBanner("music")
-    sendEvent(CHANGE_BANNER_EVENT, R)
-    setarttab(false)
-    setmusictab(true)
-    setgametab(false)
-  }
-  function bannerGame() {
-    const args = []
-    args.push("game")
-    sendEvent(GAME_EVENT,args)
-    changeBanner("game")
-    sendEvent(CHANGE_BANNER_EVENT, R)
-    setarttab(false)
-    setmusictab(false)
-    setgametab(true)
+  function hit(event: PointerEvent) {
+    const rect = canvas.getBoundingClientRect()
+    const x = Math.floor((event.clientX - rect.left) * COLUMNS / rect.width)
+    const y = Math.floor((event.clientY - rect.top) * renderer.rows / rect.height)
+    const panel = panels.slice().reverse().find(p => p.contains(x, y))
+    return { x, y, panel }
   }
 
-  useEffect(() => {
-    const updateRoom = (room: Room) => {
-      sendEvent(CHANGE_MUSIC_EVENT, room.id)
-      setRoom(room)
-      setInGame(Boolean(store.game))
-      sendEvent(TOOLBAR_UPDATE_EVENT, room.id)
-    }
-    networkEmitter.on(ROOM_UPDATE_EVENT, updateRoom)
-    return () => { networkEmitter.off(ROOM_UPDATE_EVENT, updateRoom) }
-  }, [])
-
-  const toggleBanner = useCallback(() => {
-    setMinimized(!minimized)
-
-    if (minimized) {
-      localStorage.removeItem(BANNER_MINIMIZE_STORAGE_KEY)
-    } else {
-      localStorage.setItem(BANNER_MINIMIZE_STORAGE_KEY, '1')
-    }
-  }, [minimized])
-
-  useEffect(() => {
-    if (!room || minimized) {
-      bannerRef.current?.remove()
+  function pointerDown(event: PointerEvent) {
+    if (!event.isPrimary) return
+    event.preventDefault()
+    const { x, y, panel } = hit(event)
+    hover = -1
+    schedule()
+    if (panel) {
+      if (panel.closing) return
+      panels.splice(panels.indexOf(panel), 1)
+      panels.push(panel)
+      const dx = x - panel.x
+      const dy = y - panel.y
+      if (!dy && dx === SIZE - 1) closePanel(panel)
+      else if (dy === INPUT_ROW) focus(panel)
+      else if (!dx || !dy || dx === SIZE - 1 || dy === SIZE - 1) {
+        canvas.setPointerCapture(event.pointerId)
+        drag = { panel, x: dx, y: dy }
+      }
       return
     }
+    if (y >= ART_ROWS) {
+      if (event.pointerType === "touch") {
+        canvas.setPointerCapture(event.pointerId)
+        scroll = { start: y, offset, moved: false }
+      } else focus()
+      return
+    }
+    if (!room || !art[y]?.[x]) return
+    if (event.button === 2) setBrush(art[y][x].char)
+    else if (event.button === 0) {
+      if (bannerT === "game" && store.game) sendEvent(CLICK_EVENT, [x, y])
+      else if (bannerT === "music" && store.music) sendEvent(COMPOSE_EVENT, [x, y, brush])
+      else sendEvent(DRAW_EVENT, [x, y, brush])
+    }
+  }
 
-    const element = bannerRef.current || createBanner()
-    bannerRef.current = element
-    if (!element.isConnected) wrapperRef.current?.append(element)
-    updateBanner(element, {
-      banner: banner || "",
-      primeColor: room.primeColor,
-      backColor: room.backColor,
-      mode: bannerT,
-      rows: bannerRows,
-    })
-  }, [banner, bannerRows, bannerT, minimized, room, room?.backColor, room?.primeColor])
+  function pointerMove(event: PointerEvent) {
+    if (!event.isPrimary) return
+    const { x, y, panel } = hit(event)
+    if (scroll) {
+      if (Math.abs(y - scroll.start) > 1) scroll.moved = true
+      if (scroll.moved) {
+        offset = scroll.offset + y - scroll.start
+        updateLog()
+      }
+      return
+    } else if (drag) {
+      drag.panel.x = Math.max(0, Math.min(COLUMNS - SIZE, x - drag.x))
+      drag.panel.y = Math.max(0, Math.min(renderer.rows - SIZE, y - drag.y))
+    } else {
+      const next = !panel && y < ART_ROWS && event.pointerType !== "touch" ? y * COLUMNS + x : -1
+      if (next === hover) return
+      hover = next
+    }
+    schedule()
+  }
 
-  useEffect(() => () => {
-    const element = bannerRef.current
-    element?.remove()
-    nativeBannerStates.get(element!)?.styleElement.remove()
-  }, [])
+  const updatePortrait = (npcs: Npc[]) => { portrait = npcs[0]?.icon }
+  networkEmitter.on(ROOM_UPDATE_EVENT, updateRoom)
+  networkEmitter.on(NPC_UPDATE_EVENT, updatePortrait)
+  networkEmitter.on(WINDOW_EVENT, openPanel)
+  const changes = [BANNER_UPDATE_EVENT, GAME_UPDATE_EVENT, MUSIC_UPDATE_EVENT]
+  for (const code of changes) networkEmitter.on(code, updateArt)
+  commandEmitter.on(WINDOW_EVENT, openPanel)
+  commandEmitter.on(LOG_EVENT, updateLog)
 
-  return (
-    <header id="header">
-      <div id="header-wrapper" ref={wrapperRef} style={minimized? {maxHeight:30} : {maxHeight:400}}>
-        <div className="banner">
-    <h3 id="room-name">{room?.name}
-        <div className="controls">
-          <span id="mini_button"
-            title={`${minimized ? 'Expand' : 'Minimize'} banner`}
-            className="minimize"
-            onClick={toggleBanner}
-          >{minimized ? "+" : "-"}</span>
-        </div>  </h3>
-    <span>{minimized ? "" : <span>
-        <span id="banner-type" onClick={bannerArt}>{arttab ? <mark>Art</mark> : "Art"}</span>
-        <span id="banner-type" onClick={bannerMusic}>{musictab ? <mark>Music</mark> : "Music"}</span>
-        <span id="banner-type" onClick={bannerGame}>{inGame ? gametab ? <mark>Game</mark> : "Game" : "..."}</span>
-        </span> }
-        </span>
-        </div>
-      </div>
-    </header>
-  )
+  window.addEventListener("resize", resize, { signal })
+  window.visualViewport?.addEventListener("resize", resize, { signal })
+  window.addEventListener("keydown", keydown, { signal })
+  input.addEventListener("input", edit, { signal })
+  canvas.addEventListener("pointerdown", pointerDown, { signal })
+  canvas.addEventListener("pointermove", pointerMove, { signal })
+  canvas.addEventListener("pointerleave", () => { hover = -1; schedule() }, { signal })
+  canvas.addEventListener("pointerup", event => {
+    if (event.isPrimary && scroll && !scroll.moved) focus()
+  }, { signal })
+  canvas.addEventListener("lostpointercapture", event => {
+    if (event.isPrimary) {
+      drag = undefined
+      scroll = undefined
+    }
+  }, { signal })
+  canvas.addEventListener("contextmenu", event => event.preventDefault(), { signal })
+  canvas.addEventListener("wheel", event => {
+    offset += Math.sign(event.deltaY) * 3
+    updateLog()
+  }, { signal })
+  resize()
+  updateLog()
+  if (!matchMedia("(pointer: coarse)").matches) focus()
+  document.fonts.load("64px DOS8").then(() => {
+    renderer.fontReady()
+    schedule()
+  })
+  return () => {
+    listeners.abort()
+    cancelAnimationFrame(frame)
+    networkEmitter.off(ROOM_UPDATE_EVENT, updateRoom)
+    networkEmitter.off(NPC_UPDATE_EVENT, updatePortrait)
+    networkEmitter.off(WINDOW_EVENT, openPanel)
+    for (const code of changes) networkEmitter.off(code, updateArt)
+    commandEmitter.off(WINDOW_EVENT, openPanel)
+    commandEmitter.off(LOG_EVENT, updateLog)
+  }
+}
+
+export function Header() {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const log = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => mountGrid(canvas.current!, input.current!, log.current!), [])
+  return <>
+    <canvas ref={canvas} id="explore-grid" aria-label="Room art and terminal" />
+    <div ref={log} className="grid-access" role="log" />
+    <input ref={input} className="grid-access" aria-label="Chat or command"
+      autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="send" />
+  </>
 }

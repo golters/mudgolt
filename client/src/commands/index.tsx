@@ -25,7 +25,6 @@ import {
   Help,
 } from "./help"
 import Nick from "./username"
-import React from "react"
 import { Color } from './color'
 import { Look } from './look'
 import {
@@ -208,7 +207,7 @@ commandEmitter.on(INPUT_EVENT, (input: string) => {
   const args = parseArgs(commandName, input)
 
   if (command) {
-    pushToLog(<span>&gt; {input}</span>)
+    pushToLog(input)
 
     command.callback({
       args,

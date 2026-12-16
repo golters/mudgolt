@@ -255,9 +255,9 @@ const handler: NetworkEventHandler = (context: AudioContext) => {
       const o = context.createOscillator()
       const  g = context.createGain()
       let scale = Bminor
-      const eventName = localStorage.event.split(",")[0]
-      const eventStart = localStorage.event.split(",")[1]
-      const eventEnd = localStorage.event.split(",")[2]
+      const eventName = (localStorage.event || "").split(",")[0]
+      const eventStart = (localStorage.event || "").split(",")[1]
+      const eventEnd = (localStorage.event || "").split(",")[2]
       if(Number(eventStart) < Date.now() && Number(eventEnd) > Date.now()){
         switch(eventName){
           case "Zombie_Invasion":

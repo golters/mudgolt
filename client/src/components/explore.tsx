@@ -1,14 +1,10 @@
-import { networkEmitter } from "../network/events"
-import { WINDOW_EVENT, NPC_UPDATE_EVENT } from "../../../events"
-import type { Npc } from "../../../@types"
-import { closeAllGlyphWindows, buildWindow, setWindowPortrait } from "./windowManager"
 import React, { useEffect } from "react";
 import "./explore.css";
 
-import { pushToLog, Terminal } from "./Terminal";
+import { pushToLog } from "./Terminal";
 import { networkTask, sendEvent } from "../network";
 import { Header } from "./Header";
-import { Toolbar } from "./Toolbar";
+
 import "../commands";
 import { EVENT_EVENT } from "../../../events";
 
@@ -28,31 +24,15 @@ const init = async () => {
   console.log("Client started");
 
   const randomMessage = startMessages[Math.floor(Math.random() * startMessages.length)];
-  pushToLog(/* html */ `Welcome to MUDGOLT! <small>${randomMessage}</small>`);
-  pushToLog(/* html */ `Type <code>/help</code> for a list of commands.`);
+  pushToLog(`Welcome to MUDGOLT! ${randomMessage}`);
+  pushToLog(`Type /help for a list of commands.`);
   sendEvent(EVENT_EVENT, "/event check");
 };
 
 export const Explore: React.FC = () => {
   useEffect(() => {
     init().catch(console.error);
-    const openWindow = () => { buildWindow() }
-    const updatePortrait = (npcs: Npc[]) => setWindowPortrait(npcs[0]?.icon)
-    networkEmitter.on(WINDOW_EVENT, openWindow)
-    networkEmitter.on(NPC_UPDATE_EVENT, updatePortrait)
-    return () => {
-      networkEmitter.off(WINDOW_EVENT, openWindow)
-      networkEmitter.off(NPC_UPDATE_EVENT, updatePortrait)
-      closeAllGlyphWindows()
-    };
   }, []);
 
-  return (
-    <>
-      <Toolbar />
-      <Header />
-      <Terminal />
-    </>
-  );
+  return <Header />;
 };
-

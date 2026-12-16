@@ -15,16 +15,16 @@ import {
 
 export const Draw: CommandModule = {
   command: "draw",
-  syntax: `draw [0-${BANNER_WIDTH}] [0-${BANNER_HEIGHT}] [character]`,
+  syntax: `draw [0-${BANNER_WIDTH - 1}] [0-${BANNER_HEIGHT - 1}] [character]`,
   cost: "1",
-  bio: "place a character onto the room banner at those coordinates. this is an old command, just click on the banner to draw, left click to copy characters that are already on the banner",
+  bio: "place a character onto the room banner at those coordinates. this is an old command, just click on the banner to draw, right click to copy characters that are already on the banner",
 
   callback({ args }) {
     const x = parseInt(args[0])
     const y = parseInt(args[1])
     const character = args[2]
 
-    if (typeof x !== "number" || typeof y !== "number" || typeof character !== "string") {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || typeof character !== "string") {
       pushErrorToLog(this.syntax)
       
       return
@@ -36,9 +36,7 @@ export const Draw: CommandModule = {
       return
     }
     
-    const regex = /\p{RI}\p{RI}|\p{Emoji}(\p{EMod}|\u{FE0F}\u{20E3}?|[\u{E0020}-\u{E007E}]+\u{E007F})?(\u{200D}\p{Emoji}(\p{EMod}|\u{FE0F}\u{20E3}?|[\u{E0020}-\u{E007E}]+\u{E007F})?)*|./gus
-    const test = character.split(regex)
-    if(test.length !== 5){
+    if (Array.from(character).length !== 1) {
       pushErrorToLog("Single character required")
 
       return

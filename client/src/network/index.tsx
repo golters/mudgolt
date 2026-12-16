@@ -6,7 +6,6 @@ import {
   CHAT_EVENT,
   CHAT_HISTORY_EVENT,
   PLAYER_EVENT,
-  LOOK_EVENT,
   PAY_EVENT,
   INBOX_HISTORY_EVENT,
   WHISPER_LOG_EVENT,
@@ -14,7 +13,6 @@ import {
   PING_EVENT,
   MUSIC_EVENT,
   TP_EVENT,
-  LOG_EVENT,
   UFO_EVENT,
   PONG_EVENT,
 } from "../../../events"
@@ -27,13 +25,7 @@ import {
 import {
   RECONNECT_DELAY,
 } from "../../../constants"
-import {
-  pushErrorToLog,
-  pushToLog,
-} from "../components/Terminal"
-import {
-  iconUtil,
-} from "../utils/icon"
+import { pushErrorToLog } from "../components/Terminal"
 
 import { cryptoTask } from "../crypto"
 import { signChallenge } from "./events/auth"
@@ -52,7 +44,8 @@ let connectionTask: Promise<void> | undefined
 let initializeKeys: Promise<void> | undefined
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined
 let authenticated = false
-let requestedChat = false
+let destination = new URLSearchParams(location.search).get("go")
+let lastChatDate = 0
 
 export const sendEvent = async <TPayload,>(code: string, payload: TPayload) => {
   await networkTask()
@@ -73,6 +66,7 @@ export const networkTask = (): Promise<void> => {
       try {
         await (initializeKeys ??= cryptoTask())
         const socket = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${host}/ws?public-key=${encodeURIComponent(localStorage.publicKey)}`)
+        let initialHistory = true
         client = socket
         authenticated = false
         const send = (code: string, payload: unknown) => {
@@ -95,24 +89,30 @@ export const networkTask = (): Promise<void> => {
               return
             }
             if (code === PLAYER_EVENT) {
-              authenticated = true
               store.player = payload as Player
-              if (!requestedChat) {
-                const destination = new URLSearchParams(location.search).get("go")
-                if (destination) send(TP_EVENT, destination)
+              if (!authenticated) {
+                authenticated = true
+                if (destination) {
+                  send(TP_EVENT, destination)
+                  destination = null
+                }
                 send(CHAT_HISTORY_EVENT, null)
-                requestedChat = true
-              } else {
-                ready = true
-                resolve()
               }
             }
             if (code === CHAT_HISTORY_EVENT) {
+              // Skip replay on reconnect. Explicit /history requests still show all rows.
+              const since = initialHistory ? lastChatDate : 0
               for (const chat of payload as Chat[]) {
+                if (chat.date <= since) continue
                 networkEmitter.emit(chat.type === "chat" || chat.type === null ? CHAT_EVENT : COMMAND_LOG_EVENT, chat)
+                lastChatDate = Math.max(lastChatDate, chat.date)
               }
+              initialHistory = false
               ready = true
               resolve()
+            }
+            if (code === CHAT_EVENT || code === COMMAND_LOG_EVENT) {
+              lastChatDate = Math.max(lastChatDate, payload.date || 0)
             }
             if (code === INBOX_HISTORY_EVENT) {
               for (const chat of payload as Chat[]) networkEmitter.emit(WHISPER_LOG_EVENT, chat)
@@ -125,7 +125,6 @@ export const networkTask = (): Promise<void> => {
         socket.addEventListener("close", () => {
           if (client !== socket) return
           authenticated = false
-          requestedChat = false
           if (ready) connectionTask = undefined
           reconnectTimer = setTimeout(() => {
             if (ready) networkTask().catch(console.error)

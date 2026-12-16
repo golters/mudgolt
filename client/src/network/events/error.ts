@@ -9,7 +9,7 @@ import {
 } from "../../components/Terminal"
 
 const handler: NetworkEventHandler = (message: string) => {
-  pushErrorToLog(`Error: ${message}`)
+  pushErrorToLog(message)
 }
 
 networkEmitter.on(ERROR_EVENT, handler)

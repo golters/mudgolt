@@ -9,9 +9,6 @@ import {
 import {
   findOrCreatePlayer,
 } from "../services/player.ts"
-import {
-  insertRoomCommand,
-} from "../services/chat.ts"
 import type {
   Player, Room, 
 } from "../../@types/index.ts"
@@ -29,28 +26,28 @@ export const server = new WebSocket.Server({
 })
 
 export const broadcast = <TPayload> (code: string, payload: TPayload) => {
-  online.forEach(({ socket }) => {
-    sendEvent(socket, code, payload)
+  online.forEach(({ sockets }) => {
+    sockets.forEach(socket => sendEvent(socket, code, payload))
   })
 
   console.log(`[${code}]`, payload)
 }
 
 export const broadcastToRoom = <TPayload> (code: string, payload: TPayload, roomId: number) => {
-  online.forEach(({ socket, player }) => {
+  online.forEach(({ sockets, player }) => {
     if (player.roomId !== roomId) return
 
-    sendEvent(socket, code, payload)
+    sockets.forEach(socket => sendEvent(socket, code, payload))
   })
 
   console.log(`[${code}]`, `[ROOM: ${roomId}]`, payload)
 }
 
 export const broadcastToUser = <TPayload> (code:string, payload: TPayload, playerName: string) => {
-  online.forEach(({ socket, player }) => {
+  online.forEach(({ sockets, player }) => {
     if (player.username !== playerName) return
 
-    sendEvent(socket, code, payload)
+    sockets.forEach(socket => sendEvent(socket, code, payload))
   })
 
   console.log(`[${code}]`, `[PLAYER: ${playerName}]`, payload)
@@ -64,15 +61,12 @@ export const sendEvent = <TPayload> (socket: WebSocket, code: string, payload: T
 }
 
 export const online: {
-  socket: WebSocket
+  sockets: Set<WebSocket>
   player: Player
 }[] = []
 
-export const recentOnline: {
-  player: Player
-  lastPinged: number
-}[] = []
-
+// Allow a reload or a short network interruption without a leave/join pair.
+const pendingOffline = new Map<number, ReturnType<typeof setTimeout>>()
 
 server.on("connection", (socket, request) => {
   //console.log("Socket connected to server")
@@ -103,45 +97,36 @@ server.on("connection", (socket, request) => {
         const pem = createPublicKey(`-----BEGIN PUBLIC KEY-----\n${publicKey}\n-----END PUBLIC KEY-----`)
   
         if (verify.verify(pem, signature, "base64")) {
-          
+          const account = await findOrCreatePlayer(publicKey)
+          if (socket.readyState !== WebSocket.OPEN) return
+
+          // A reload or second tab can overlap the previous socket. Keep one
+          // player for presence, room membership and game updates.
+          let entry = online.find(user => user.player.id === account.id)
+          const joining = !entry
+          if (!entry) {
+            entry = {
+              sockets: new Set(),
+              player: account,
+            }
+            online.push(entry)
+          }
+          const pending = pendingOffline.get(account.id)
+          if (pending) {
+            clearTimeout(pending)
+            pendingOffline.delete(account.id)
+          }
+          entry.sockets.add(socket)
+          player = entry.player
           authenticated = true
-  
-          player = await findOrCreatePlayer(publicKey)
-
           const room = await getRoomById(player.roomId) as Room
-
-          const lastPinged = Date.now()
-
           sendEvent(socket, PLAYER_EVENT, player)
           sendEvent(socket, ROOM_UPDATE_EVENT, room)
 
-          let onlinecheck = false
-          online.forEach(element => {      
-            if(element.player.publicKey === player.publicKey){
-              onlinecheck = true
-            }        
-          });
-          if(onlinecheck === false){
-            online.push({
-              socket,
-              player,
-            })       
-            let recentcheck = false
-            recentOnline.forEach(element => {      
-              if(element.player.publicKey === player.publicKey){
-                recentcheck = true
-              }        
-            });
-            if(recentcheck === false){
-              recentOnline.push({
-                player,
-                lastPinged,
-              })
-              const room = await getRoomById(player.roomId)
-              broadcastToRoom(SERVER_LOG_EVENT, `${player.username} is now online`, player.roomId)
-              broadcastToRoom(NOTIFICATION_EVENT, "online", player.roomId); 
-              broadcastToRoom(SERVER_LOG_EVENT, `${player.username} has joined ${room.name}`, player.roomId)
-            }
+          if (joining && !pending && entry.sockets.size) {
+            broadcastToRoom(SERVER_LOG_EVENT, `${player.username} is now online`, player.roomId)
+            broadcastToRoom(NOTIFICATION_EVENT, "online", player.roomId)
+            broadcastToRoom(SERVER_LOG_EVENT, `${player.username} has joined ${room.name}`, player.roomId)
           }
         } else {
           sendEvent(socket, ERROR_EVENT, "Invalid signature")
@@ -160,32 +145,18 @@ server.on("connection", (socket, request) => {
 
   socket.on("close", () => {
     console.log("Socket disconnected from server")
-    socket.close()
-    //VVV this line crashes the server when refresh on firefox
-    //broadcastToUser(SERVER_LOG_EVENT, "you went offline", player.username)
-    online.splice(online.findIndex(({ player }) => player.publicKey === publicKey), 1)
-
-    socket.terminate()
+    const index = online.findIndex(entry => entry.sockets.has(socket))
+    if (index < 0) return
+    const entry = online[index]
+    entry.sockets.delete(socket)
+    if (entry.sockets.size) return
+    online.splice(index, 1)
+    pendingOffline.set(player.id, setTimeout(() => {
+      pendingOffline.delete(player.id)
+      broadcastToRoom(SERVER_LOG_EVENT, `${player.username} went offline`, player.roomId)
+      broadcastToRoom(NOTIFICATION_EVENT, "offline", player.roomId)
+    }, 45000))
   })
 })
-
-setInterval((publicKey?: string) => {
-  recentOnline.forEach(p => {
-    if(p.player.publicKey === publicKey){
-      online.forEach(c => {
-        if(c.player === p.player){
-          p.lastPinged = Date.now()
-        }
-        if(Date.now() > p.lastPinged + 45001){
-          broadcastToRoom(SERVER_LOG_EVENT, `${p.player.username} went offline`, p.player.roomId)
-          broadcastToRoom(NOTIFICATION_EVENT, "offline", p.player.roomId); 
-          broadcastToUser(SERVER_LOG_EVENT, "you went very offline", p.player.username)
-          recentOnline.splice(recentOnline.findIndex(({ player }) => player.publicKey === publicKey), 1)
-        }
-      })
-    }
-  });
-}, 5 * 1000)
-
 
 console.log(`WebSocket server started on port ${PORT}`)

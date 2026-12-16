@@ -65,7 +65,11 @@ export class PixiAsciiRenderer {
       return;
     }
 
-    this.app.renderer.resize(window.innerWidth, window.innerHeight);
+    const resolution = window.devicePixelRatio || 1;
+    if (this.app.screen.width !== window.innerWidth || this.app.screen.height !== window.innerHeight ||
+      this.app.renderer.resolution !== resolution) {
+      this.app.renderer.resize(window.innerWidth, window.innerHeight, resolution);
+    }
     // Layout uses logical pixels; Pixi applies device resolution to the canvas backing store.
     const cellWidth = this.app.screen.width / width;
     const cellHeight = this.app.screen.height / height / 1.05;

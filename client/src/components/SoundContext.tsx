@@ -11,6 +11,12 @@ interface SoundContextProps {
   setHomeVolume: (volume: number) => void;
 }
 
+function play(audio: HTMLAudioElement) {
+  audio.play().catch(error => {
+    if (error.name !== "NotAllowedError" && error.name !== "AbortError") console.error(error)
+  })
+}
+
 const SoundContext = createContext<SoundContextProps | undefined>(undefined);
 
 export const useSoundContext = () => {
@@ -32,14 +38,25 @@ export const SoundProvider: React.FC = ({ children }) => {
   const audioRefChest = useRef<HTMLAudioElement>(null);
   const [isTorchPlaying, setIsTorchPlaying] = useState(false);
   const [isGnomePlaying, setIsGnomePlaying] = useState(false);
-  const [volume, setVolume] = useState(localStorage.volume / 100); // Default volume is 1 (100%)
+  const [volume, setVolume] = useState(Math.min(1, Math.max(0, Number(localStorage.volume) / 100 || 0)));
+
+  useEffect(() => {
+    const resume = () => {
+      for (const ref of [audioRefWind, audioRefDoor, audioRefRain, audioRefTorch,
+        audioRefGnome, audioRefCrow, audioRefOwl, audioRefChest]) {
+        if (ref.current?.loop && ref.current.paused) play(ref.current)
+      }
+    }
+    window.addEventListener("click", resume, { once: true })
+    return () => window.removeEventListener("click", resume)
+  }, [])
 
   useEffect(() => {
     const audioElementWind = audioRefWind.current;
     if (audioElementWind) {
       audioElementWind.loop = true;
       audioElementWind.volume = volume;
-      audioElementWind.play();
+      play(audioElementWind);
     }
 
     return () => {
@@ -55,7 +72,7 @@ export const SoundProvider: React.FC = ({ children }) => {
     if (audioElementDoor) {
       audioElementDoor.loop = true;
       audioElementDoor.volume = volume;
-      audioElementDoor.play();
+      play(audioElementDoor);
     }
 
     return () => {
@@ -71,7 +88,7 @@ export const SoundProvider: React.FC = ({ children }) => {
     if (audioElementRain) {
       if (audioElementRain.loop) {
         audioElementRain.volume = volume;
-        audioElementRain.play();
+        play(audioElementRain);
       } else {
         audioElementRain.pause();
         audioElementRain.currentTime = 0;
@@ -92,7 +109,7 @@ export const SoundProvider: React.FC = ({ children }) => {
       if (isTorchPlaying) {
         audioElementTorch.loop = true;
         audioElementTorch.volume = volume;
-        audioElementTorch.play();
+        play(audioElementTorch);
       } else {
         audioElementTorch.pause();
         audioElementTorch.currentTime = 0;
@@ -113,7 +130,7 @@ export const SoundProvider: React.FC = ({ children }) => {
       if (isGnomePlaying) {
         audioElementGnome.loop = true;
         audioElementGnome.volume = volume;
-        audioElementGnome.play();
+        play(audioElementGnome);
       } else {
         audioElementGnome.pause();
         audioElementGnome.currentTime = 0;
@@ -133,7 +150,7 @@ export const SoundProvider: React.FC = ({ children }) => {
     if (audioElementRain) {
       audioElementRain.loop = true;
       audioElementRain.volume = volume;
-      audioElementRain.play();
+      play(audioElementRain);
     }
   };
 
@@ -154,7 +171,7 @@ export const SoundProvider: React.FC = ({ children }) => {
     if (audioElementCrow) {
       audioElementCrow.loop = true;
       audioElementCrow.volume = volume;
-      audioElementCrow.play();
+      play(audioElementCrow);
     }
   };
 
@@ -163,7 +180,7 @@ export const SoundProvider: React.FC = ({ children }) => {
     if (audioElementOwl) {
       audioElementOwl.loop = true;
       audioElementOwl.volume = volume;
-      audioElementOwl.play();
+      play(audioElementOwl);
     }
   };
 
@@ -172,7 +189,7 @@ export const SoundProvider: React.FC = ({ children }) => {
     if (audioElementChest) {
       audioElementChest.loop = true;
       audioElementChest.volume = volume;
-      audioElementChest.play();
+      play(audioElementChest);
     }
   };
 

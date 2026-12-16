@@ -9,7 +9,7 @@ import {
 } from "../../components/Terminal"
 
 const handler: NetworkEventHandler = (message: string) => {
-  pushToLog(`${message}`)
+  pushToLog(String(message).replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(?:u|code|small)>/gi, ""))
 }
 
 networkEmitter.on(LOG_EVENT, handler)

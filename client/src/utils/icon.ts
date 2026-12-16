@@ -57,10 +57,7 @@ class IconUtil {
       canvas.height / 1.5,
     )
 
-    this.changeFavicon(`${canvas.toDataURL}`)
-  
-    //return canvas.toDataURL()
-    return "../../favicon.icon"
+    return canvas.toDataURL()
   }
   
 }

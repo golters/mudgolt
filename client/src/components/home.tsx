@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import ReactDOM from "react-dom"
 import './home.css'; // Import CSS for styling
 import { imageToAsciiArray, generateBackdrop, createColorCombinations, adjustColorByTime, findClosestColorCombination, FRAME_GLYPH, MUSIC_GLYPHS, RAIN_GLYPHS} from './home_art';
 import { PixiAsciiRenderer } from './PixiAsciiRenderer';
 import {
-    networkEmitter, NetworkEventHandler
+    networkEmitter
 } from "../network/events"
 import {
     CHAT_ALL_EVENT, ACTIVE_UPDATE_EVENT,
@@ -14,13 +13,10 @@ import {
 import {
     Chat, Room,
 } from "../../../@types"
-import { client, networkTask, sendEvent } from "../network";
-import {
-  store,
-} from "../store"
+import { sendEvent } from "../network";
 import { colorUtil } from "../../src/utils"
 import { themes } from "../../src/utils/themes"
-import { useSoundContext,SoundProvider } from './SoundContext';
+import { useSoundContext } from './SoundContext';
 
 export interface imageData {
     image: AsciiTile[][]; // Update to use AsciiTile
@@ -53,8 +49,6 @@ let notificationId = 0;
 const getNextNotificationId = () => ++notificationId;
 
 
-let activeRooms: Room[] = [];
-let randomRooms: Room[] = [];
 
 const handler = ({ player, message, roomName }: Chat) => {
     return (
@@ -74,8 +68,8 @@ export function getClouds(): number {
     const hour = now.getHours();
 
     // Ensure the month and hour are valid
-    if (month < 1 || month > 12) {
-        throw new Error("Invalid month. Month should be between 1 and 12.");
+    if (month < 0 || month > 11) {
+        throw new Error("Invalid month. Month should be between 0 and 11.");
     }
     if (hour < 0 || hour > 23) {
         throw new Error("Invalid hour. Hour should be between 0 and 23.");
@@ -95,8 +89,6 @@ export function getClouds(): number {
     return Math.min(9, Math.max(0, roundedLikelihood));
 }
 
-localStorage.volume = localStorage.volume || "0.2"
-localStorage.muted = localStorage.muted || "true"
 
 if (isNaN(Number(localStorage.volume))) {
     localStorage.volume = "0.2"
@@ -104,7 +96,8 @@ if (isNaN(Number(localStorage.volume))) {
   
 export const Home: React.FC = () => {
     const [notifications, setNotifications] = useState<JSX.Element[]>([]);
-    const eventListenerRef = useRef<null | (() => void)>(null);
+    const [activeRooms, setActiveRooms] = useState<Room[]>([]);
+    const [randomRooms, setRandomRooms] = useState<Room[]>([]);
     const asciiRootRef = useRef<HTMLDivElement>(null);
     const pixiRendererRef = useRef<PixiAsciiRenderer | null>(null);
     const tileBuffersRef = useRef({
@@ -167,59 +160,27 @@ export const Home: React.FC = () => {
         }
     }, [randomEvent, playGnome,playCrow,playOwl,playChest,frame]);
 
-    if (client && activeRooms.length === 0) {
-        sendEvent(HOME_UPDATE_EVENT, store.player?.roomId)
-    }
-        
-    const eventHandler = (event: string, data: any) => {
-        switch (event) {
-            case CHAT_ALL_EVENT:
-                    const message = handler(data);
-                    const id = getNextNotificationId(); // Generate unique ID
-                    if (notifications.length >= maxNotifications) {
-                        setNotifications(prevNotifications => prevNotifications.slice(1)); // Remove oldest notification if at max limit
-                    }
-                    setNotifications(prevNotifications => [
-                        ...prevNotifications,
-                        <div key={id}>
-                            {message}
-                        </div>
-                    ]);
-                    setTimeout(() => setNotifications(prevNotifications => prevNotifications.slice(1)), notificationDisplayTime); // Remove the oldest notification after a set time
-                break;
-            case ACTIVE_UPDATE_EVENT:
-                activeRooms = data
-            break;
-            case RANDOM_ROOM_EVENT:
-                randomRooms = data
-            break;
-        }
-
-    }
-
-
-    const addEventListeners = () => {
-        const listener = (event: string, data: any) => eventHandler(event, data);
-        networkEmitter.on(CHAT_ALL_EVENT, data => listener(CHAT_ALL_EVENT, data));
-        networkEmitter.on(ACTIVE_UPDATE_EVENT, data => listener(ACTIVE_UPDATE_EVENT, data));
-        networkEmitter.on(RANDOM_ROOM_EVENT, data => listener(RANDOM_ROOM_EVENT, data));
-        eventListenerRef.current = () => {
-            networkEmitter.off(CHAT_ALL_EVENT, data => listener(CHAT_ALL_EVENT, data));
-            networkEmitter.off(ACTIVE_UPDATE_EVENT, data => listener(ACTIVE_UPDATE_EVENT, data));
-            networkEmitter.off(RANDOM_ROOM_EVENT, data => listener(RANDOM_ROOM_EVENT, data));
-        };
-    };
-
     useEffect(() => {
-        if (!eventListenerRef.current) {
-            addEventListeners();
-        }
-
+        const timers = new Set<number>();
+        const onChat = (chat: Chat) => {
+            const id = getNextNotificationId();
+            const message = <div key={id}>{handler(chat)}</div>;
+            setNotifications(previous => [...previous, message].slice(-maxNotifications));
+            const timer = window.setTimeout(() => {
+                timers.delete(timer);
+                setNotifications(previous => previous.filter(entry => entry.key !== String(id)));
+            }, notificationDisplayTime);
+            timers.add(timer);
+        };
+        networkEmitter.on(CHAT_ALL_EVENT, onChat);
+        networkEmitter.on(ACTIVE_UPDATE_EVENT, setActiveRooms);
+        networkEmitter.on(RANDOM_ROOM_EVENT, setRandomRooms);
+        sendEvent(HOME_UPDATE_EVENT, null).catch(console.error);
         return () => {
-            if (eventListenerRef.current) {
-                eventListenerRef.current();
-                eventListenerRef.current = null;
-            }
+            networkEmitter.off(CHAT_ALL_EVENT, onChat);
+            networkEmitter.off(ACTIVE_UPDATE_EVENT, setActiveRooms);
+            networkEmitter.off(RANDOM_ROOM_EVENT, setRandomRooms);
+            timers.forEach(timer => clearTimeout(timer));
         };
     }, []);
 
@@ -627,7 +588,7 @@ export const Home: React.FC = () => {
                         Recently Active Rooms:
                         </div>
                 {activeRooms.map((room, index) => (
-                    <a key={index} className="room-name" href={`${window.location.origin}/explore?go=${room.name}`} data-description={room.description}>
+                    <a key={index} className="room-name" href={`${window.location.origin}/explore?go=${encodeURIComponent(room.name)}`} data-description={room.description}>
                         {room.name}
                     </a>
                 ))}
@@ -635,7 +596,7 @@ export const Home: React.FC = () => {
                     Random Rooms:
                     </div>
             {randomRooms.map((room, index) => (
-                <a key={index} className="room-name" href={`${window.location.origin}/explore?go=${room.name}`} data-description={room.description}>
+                <a key={index} className="room-name" href={`${window.location.origin}/explore?go=${encodeURIComponent(room.name)}`} data-description={room.description}>
                     {room.name}
                 </a>
             ))}

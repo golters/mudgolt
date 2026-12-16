@@ -51,18 +51,10 @@ export const generateColorBanner = () => {
 export const editBaner = async (x: number, y: number, character: string, room: Room): Promise<Room> => {
   const pos = x + (y * BANNER_WIDTH)
 
-  const banner = Array.from(room.banner);
-
+  const banner = Array.from(room.banner)
+  // Older rooms can have fewer rows. Fill the gap before assigning a new cell.
+  while (banner.length < BANNER_WIDTH * BANNER_HEIGHT) banner.push(BANNER_FILL)
   banner[pos] = character
-
-
-  if(banner.length > BANNER_WIDTH * BANNER_HEIGHT){
-    //shorten banner
-  }else if(banner.length < BANNER_WIDTH * BANNER_HEIGHT){
-    const extra = (BANNER_WIDTH * BANNER_HEIGHT) - room.banner.length
-    banner.push(BANNER_FILL.repeat(extra))
-  }
-
   room.banner = banner.join("")
 
   await db.run(/*sql*/`

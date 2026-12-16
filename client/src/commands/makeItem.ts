@@ -24,6 +24,7 @@ export const MakeItem: CommandModule = {
 
     if (!name) {
       buildWindow()
+      pushErrorToLog(`Syntax: ${MakeItem.syntax}`)
 
       return
     }

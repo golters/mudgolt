@@ -1,60 +1,39 @@
+import type { Chat, Glyph } from "../../../../@types"
 import {
-  networkEmitter, NetworkEventHandler, 
-} from "./emitter"
-import {
-  CHAT_EVENT,
-  LOOK_AT_EVENT,
+  CHAT_EVENT, COMMAND_LOG_EVENT, WHISPER_LOG_EVENT, CAMPAIGN_LOG_EVENT, SERVER_LOG_EVENT,
 } from "../../../../events"
-import {
-  Chat,
-  Player, 
-} from "../../../../@types"
-import {
-  Markdown, 
-} from "../../components/Markdown"
+import { networkEmitter } from "./emitter"
 import { pushToLog } from "../../components/Terminal"
-import React from "react"
-import { sendEvent } from "../../network"
-import {
-  newWhisperWindow
-} from "../../components/windows"
+import { stringToGlyphs } from "../../utils/glyphs"
 
+const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" })
+const italic = { effect: "italic", color: "rgba(255,255,255,0.7)" }
 
-function lookUser(player: string |undefined){
-  sendEvent(LOOK_AT_EVENT, player)
+function messageGlyphs(text: string, style: Partial<Glyph> = {}) {
+  const glyphs = stringToGlyphs(text).map(g => ({ ...g, ...style }))
+  for (const [url] of text.matchAll(/\bhttps?:\/\/\S+?\.(?:png|jpe?g|gif)\b(?:\?\S*)?/gi)) {
+    glyphs.push({ char: "🖼", effect: "image:" + url })
+  }
+  return glyphs
 }
 
-const handler: NetworkEventHandler = ({ player, message, date }: Chat) => {
-  const matches = message.matchAll(/\b(https?:\/\/\S*?\.(?:png|jpe?g|gif)(?:\?(?:(?:(?:[\w_-]+=[\w_-]+)(?:&[\w_-]+=[\w_-]+)*)|(?:[\w_-]+)))?)\b/g)
-
-  const embeds: JSX.Element[] = [...matches].map(match => {
-    return <img src={match[1]} />
-  })
-
-  const formattedTimeParts = new Date(date)
-    .toLocaleString()
-    .split(' ')
-    .slice(1, 3)
-
-  const [formattedDate] = new Date(date)
-    .toLocaleString()
-    .split(',')
-    .slice(0, 1)
-
-    formattedTimeParts[0] = formattedTimeParts[0].split(':').slice(0, 2).join(":")
-    
-  const timestamp = Date.now() - date < 86400000
-    ? formattedTimeParts.join(" ")
-    : `${formattedDate} ${formattedTimeParts.join(" ")}`
-
-  pushToLog(
-    <span className="chat-message">
-      <span className="date" title={new Date(date).toLocaleString()}>[{timestamp}] </span>
-      <span className="username"><div className = "chatdropdown">[{player.username}] <div className="chatdropdown-content">{<div onClick={() => lookUser(player.username)}>Look</div>} {<div onClick={() => newWhisperWindow(player.username,null)}>Whisper</div>}</div></div></span>
-      <Markdown string={message} />
-      {embeds}
-    </span>
-  )
+function chatLine({ player, message, date, recipiant }: Chat, command = false) {
+  const when = new Date(date)
+  const day = Date.now() - date < 86400000 ? "" : when.toLocaleDateString() + " "
+  const stamp = stringToGlyphs(`[${day}${time.format(when)}] `).map(g => ({ ...g, effect: "date" }))
+  const name = player?.username ?? "???"
+  if (command) {
+    pushToLog([...stamp, ...messageGlyphs(name + " " + message, italic)])
+    return
+  }
+  const names = recipiant ? `[${name}]>[${recipiant.username}] ` : `[${name}] `
+  pushToLog([...stamp, ...stringToGlyphs(names).map(g => ({ ...g, effect: "username" })), ...messageGlyphs(message)])
 }
 
-networkEmitter.on(CHAT_EVENT, handler)
+networkEmitter.on(CHAT_EVENT, chat => chatLine(chat))
+networkEmitter.on(WHISPER_LOG_EVENT, chat => chatLine(chat))
+networkEmitter.on(COMMAND_LOG_EVENT, chat => chatLine(chat, true))
+networkEmitter.on(SERVER_LOG_EVENT, text => pushToLog(messageGlyphs(text, italic)))
+networkEmitter.on(CAMPAIGN_LOG_EVENT, text => pushToLog(messageGlyphs(text, {
+  backColor: Math.random() < 0.5 ? "red" : "blue",
+})))

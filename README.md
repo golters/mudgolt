@@ -1,6 +1,6 @@
 # mudgolt
 
-## Prerequities
+## Prerequisites
 
 - Node.js v26.9.0 or newer (`nvm use`)
 - npm
@@ -17,26 +17,20 @@
 - `build:client` - Builds the client for production
 - `lint` - Lint the project
 - `check` - Type-check the server
-- `test:server` - Test SQLite compatibility and WebSocket authentication in temporary directories
-- `test:client` - Test connection races, event logging, and notification sounds with Node (no browser installation)
+- `node_modules/.bin/tsc --noEmit -p client/tsconfig.json` - Type-check the client
+- `node --test tests/*.test.ts` - Test glyphs and grid layout
 
-The server runs TypeScript directly with Node; development uses `node --watch`.
-The existing `./db/store.db` is opened in place with `node:sqlite`, with no data conversion. Run server commands from the repository root. The adapter preserves the async service API, but database operations execute synchronously and can block the event loop.
+The server runs TypeScript directly with Node. Development uses `node --watch`.
+Run server commands from the repository root. The server opens `./db/store.db` in place with `node:sqlite`. Its async service API wraps synchronous database operations that can block the event loop.
 
-WebSocket serving still uses `ws`, preserving the `/ws?public-key=...` authentication flow and event payloads.
+WebSocket serving uses `ws` with the existing `/ws?public-key=...` challenge and event payloads.
 
-Tests initialize a fresh temporary database and, when a local `db/store.db` exists, back it up into another temporary directory for authentication testing. They do not write to the original database.
+## Explore
 
+The room, chat, input and draggable windows share one 64-column canvas. The top 18 rows display the upper left of the saved 96×22 banner. Rendering and drawing use the same coordinates. Older 16-row rooms show blank cells below their stored rows until a player draws there. No database conversion is needed.
 
-## Incoming glyph/window feature port
+Type or tap the chat area to enter text. Use Enter to send, and scroll with a wheel, touch or Page Up and Page Down. Use `/help` for commands and `/brush X` to set a drawing character. The server stores one Unicode code point per art cell. Chat wraps by grapheme.
 
-The October ZIP's features are adapted to the existing rendering implementation; no Three.js dependency is needed.
+`/makeitem` opens a window in the grid. Drag the border to move it, enter an item name and press Enter to submit, or use X or Escape to dismiss it. `WINDOW` events open the same window and `NPC_UPDATE` supplies portraits.
 
-- `/makeitem` with no name opens a draggable, nonmodal item window. Enter a single item name and submit to use the existing command and server validation. Multiple windows, close/Escape, focus, NPC portraits, and short opening/closing transitions are supported. Motion follows the reduced-motion preference.
-- `WINDOW` notifications open the same window. `NPC_UPDATE` supplies its optional portrait.
-- `Glyph` and `stringToGlyphs` support grapheme clusters (including emoji sequences and combining marks). Terminal logs accept styled glyphs alongside existing Markdown and React messages. Glyph image entries accept HTTP(S) URLs; existing chat links, dropdown actions and embeds remain available.
-- Input retains native paste and IME support. Terminal history is bounded to 500 entries, and mounted event listeners are removed on cleanup.
-- Window transitions use brief CSS/Web Animations instead of per-cell timers or continuous render passes. The ZIP's placeholder input is completed using the existing item command.
-- The existing banner renderer and PixiJS home renderer remain unchanged. The archive's 64×18 storage change is intentionally not applied: rooms and draw coordinates retain 96×22 compatibility. The full-screen Three.js terminal/shader replacement is not imported; the existing terminal and CRT styling provide the presentation.
-
-Validation: `npm run check`, `npx tsc --noEmit -p client/tsconfig.json`, `node --test tests/glyphs.test.ts`, and `npm run build:client`. Window interactions were also checked in the existing Chrome browser without installing a browser or adding test dependencies. This is functional validation, not a new runtime performance benchmark.
+The renderer caches DOS glyphs, redraws changed cells on demand and uses one animation clock for window transitions. It honors reduced motion and keeps up to 500 wrapped log rows. Home uses the PixiJS ASCII renderer.

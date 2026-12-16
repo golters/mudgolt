@@ -9,7 +9,6 @@ import {
 import {
   DRAW_EVENT,
   ERROR_EVENT,
-  SERVER_LOG_EVENT,
   NOTIFICATION_EVENT,
 } from "../../../events.ts"
 import {
@@ -23,6 +22,7 @@ import {
   GOLT,
   BANNER_FILL,
   BANNER_WIDTH,
+  BANNER_HEIGHT,
 } from "../../../constants.ts"
 
 const handler: NetworkEventHandler = async (socket, payload: [number, number, string], player) => {
@@ -36,25 +36,19 @@ const handler: NetworkEventHandler = async (socket, payload: [number, number, st
     }
 
     const [x, y, char] = payload
-    if(char){
-      const regex = /\p{RI}\p{RI}|\p{Emoji}(\p{EMod}|\u{FE0F}\u{20E3}?|[\u{E0020}-\u{E007E}]+\u{E007F})?(\u{200D}\p{Emoji}(\p{EMod}|\u{FE0F}\u{20E3}?|[\u{E0020}-\u{E007E}]+\u{E007F})?)*|./gus
-      const test = char.split(regex)
-      if(test.length !== 5){
-        sendEvent<string>(socket, ERROR_EVENT, "You may only draw one character at a time")
-
-        return
-      }      
-    }
-
-    if (typeof x !== "number" || typeof y !== "number" || typeof char !== "string") {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 ||
+        x >= BANNER_WIDTH || y >= BANNER_HEIGHT || typeof char !== "string") {
       sendEvent<string>(socket, ERROR_EVENT, "Invalid payload")
 
       return
     }
-    let cost = 1    
-    const replaceSymbol = room.banner.split("")[x + (BANNER_WIDTH*y)]
-    if(replaceSymbol === BANNER_FILL || replaceSymbol === char)
-      cost = 0
+    if (Array.from(char).length !== 1) {
+      sendEvent<string>(socket, ERROR_EVENT, "You may only draw one character at a time")
+
+      return
+    }
+    const previous = Array.from(room.banner)[x + BANNER_WIDTH * y] ?? BANNER_FILL
+    const cost = previous === BANNER_FILL || previous === char ? 0 : 1
     if(player.golts < cost){
       sendEvent<string>(socket, ERROR_EVENT, `you need ${GOLT}${cost}`)
 
@@ -64,7 +58,7 @@ const handler: NetworkEventHandler = async (socket, payload: [number, number, st
     await editBaner(x, y, char, room)
     broadcastToRoom<string>(NOTIFICATION_EVENT, "pop", room.id);
   }catch(error) {
-    sendEvent<string>(socket, ERROR_EVENT, (error as any).message)
+    sendEvent<string>(socket, ERROR_EVENT, error instanceof Error ? error.message : String(error))
     console.error(error)
   }
 }
