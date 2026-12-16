@@ -66,8 +66,9 @@ export class PixiAsciiRenderer {
     }
 
     this.app.renderer.resize(window.innerWidth, window.innerHeight);
-    const cellWidth = this.app.renderer.width / this.app.renderer.resolution / width;
-    const cellHeight = this.app.renderer.height / this.app.renderer.resolution / height / 1.05;
+    // Layout uses logical pixels; Pixi applies device resolution to the canvas backing store.
+    const cellWidth = this.app.screen.width / width;
+    const cellHeight = this.app.screen.height / height / 1.05;
     const needsRebuild = this.width !== width ||
       this.height !== height ||
       this.cellWidth !== cellWidth ||
@@ -134,7 +135,7 @@ export class PixiAsciiRenderer {
     this.cellHeight = cellHeight;
     this.fontSize = cellWidth * 2;
     this.createGlyphAtlas();
-    this.stage.y = (this.app.renderer.height / this.app.renderer.resolution - cellHeight * height) / 2;
+    this.stage.y = (this.app.screen.height - cellHeight * height) / 2;
 
     for (let y = 0; y < height; y++) {
       const row: PixiCell[] = [];
