@@ -567,7 +567,6 @@ function dragRightBar(bar: HTMLElement){
 
   function dragMouseDown(e: MouseEvent) {
     if(rightmini && e.target === bar){
-    e = e || window.event;
     e.preventDefault();
     bar.style.cursor = "grabbing"
     // get the mouse cursor position at startup:
@@ -580,7 +579,6 @@ function dragRightBar(bar: HTMLElement){
   }
 
   function elementDrag(e: MouseEvent) {
-    e = e || window.event;
     e.preventDefault();
     bar.style.cursor = "grabbing"
     // calculate the new cursor position:

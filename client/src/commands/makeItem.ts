@@ -1,3 +1,4 @@
+import { buildWindow } from "../components/windowManager"
 import { ITEM_COST, GOLT } from "../../../constants"
 import {
   MAKE_ITEM_EVENT,
@@ -22,7 +23,7 @@ export const MakeItem: CommandModule = {
     const [name] = args
 
     if (!name) {
-      pushErrorToLog(`Syntax: ${MakeItem.syntax}`)
+      buildWindow()
 
       return
     }

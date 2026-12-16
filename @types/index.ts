@@ -10,3 +10,5 @@ export * from "./Event.ts"
 export * from "./EventTag.ts"
 export * from "./Npc.ts"
 export * from "./look.ts"
+
+export type { Glyph } from "./Glyph.ts"

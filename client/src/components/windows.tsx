@@ -440,7 +440,6 @@ export function dragElement(elmnt: HTMLElement) {
 
   function dragMouseDown(e: MouseEvent) {
     if(e.target === header){
-    e = e || window.event;
     e.preventDefault();
     windows?.appendChild(elmnt)
     elmnt.style.cursor = "grabbing"
@@ -458,7 +457,6 @@ export function dragElement(elmnt: HTMLElement) {
     if(Math.random() * 1000 < 1){
       header.childNodes[0].nodeValue = "put me down!!!"
     }
-    e = e || window.event;
     e.preventDefault();
     elmnt.style.cursor = "grabbing"
     // calculate the new cursor position:

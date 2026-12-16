@@ -84,3 +84,5 @@ export const HOME_UPDATE_EVENT = "HOME_UPDATE"
 // command events
 export const LOG_EVENT = "LOG"
 export const INPUT_EVENT = "INPUT"
+
+export const WINDOW_EVENT = "WINDOW"
