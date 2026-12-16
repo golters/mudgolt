@@ -1,7 +1,10 @@
+import { networkEmitter } from "../network/events"
+import { WINDOW_EVENT, NPC_UPDATE_EVENT } from "../../../events"
+import type { Npc } from "../../../@types"
+import { closeAllGlyphWindows, buildWindow, setWindowPortrait } from "./windowManager"
 import React, { useEffect } from "react";
 import "./explore.css";
 
-import { cryptoTask } from "../crypto";
 import { pushToLog, Terminal } from "./Terminal";
 import { networkTask, sendEvent } from "../network";
 import { Header } from "./Header";
@@ -9,7 +12,6 @@ import { Toolbar } from "./Toolbar";
 import "../commands";
 import { EVENT_EVENT } from "../../../events";
 
-navigator.storage.persist().catch(console.error);
 
 const startMessages: string[] = [
   "Leave your shoes at the door.",
@@ -21,7 +23,6 @@ const startMessages: string[] = [
 ];
 
 const init = async () => {
-  await cryptoTask();
   await networkTask();
 
   console.log("Client started");
@@ -35,6 +36,15 @@ const init = async () => {
 export const Explore: React.FC = () => {
   useEffect(() => {
     init().catch(console.error);
+    const openWindow = () => { buildWindow() }
+    const updatePortrait = (npcs: Npc[]) => setWindowPortrait(npcs[0]?.icon)
+    networkEmitter.on(WINDOW_EVENT, openWindow)
+    networkEmitter.on(NPC_UPDATE_EVENT, updatePortrait)
+    return () => {
+      networkEmitter.off(WINDOW_EVENT, openWindow)
+      networkEmitter.off(NPC_UPDATE_EVENT, updatePortrait)
+      closeAllGlyphWindows()
+    };
   }, []);
 
   return (
