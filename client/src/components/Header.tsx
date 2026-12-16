@@ -1,11 +1,9 @@
 import {
-  Room, 
-  Music,
-  Game,
+  Room,
 } from "../../../@types"
 import {
   DRAW_EVENT,
-  ROOM_UPDATE_EVENT, 
+  ROOM_UPDATE_EVENT,
   ERROR_EVENT,
   CHANGE_MUSIC_EVENT,
   COMPOSE_EVENT,
@@ -18,16 +16,16 @@ import {
   LOG_EVENT,
 } from "../../../events"
 import {
-  networkEmitter, 
+  networkEmitter,
 } from "../network/events"
 import {
   BANNER_FILL,
   BANNER_HEIGHT,
-  BANNER_WIDTH, 
+  BANNER_WIDTH,
   GOLT,
 } from "../../../constants"
 import "./Header.css"
-import React, { useCallback, useEffect, useState } from "react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
 import { sendEvent } from "../network"
 import {
   store,
@@ -35,51 +33,166 @@ import {
 
 const BANNER_MINIMIZE_STORAGE_KEY = 'headerBannerMinimized'
 
-export let brush = localStorage.brush || "+"
-export let brushType = localStorage.brushType || "draw"
-export let brushPrimeCol = localStorage.brushPrimeCol || ""
-export let brushBackCol = localStorage.brushBackCol || ""
-export let bannerT = localStorage.bannerT || "art"
-let R = store.player?.roomId
+import {
+  brush, brushType, brushPrimeCol, brushBackCol, bannerT,
+  setBrush, setBrushPrimeCol, setBrushBackCol, changeBanner,
+} from "../store/banner"
 
-export const setBrushType = (newBrushType: string) => {
-  localStorage.brushType = newBrushType
-  brushType = newBrushType
-  sendEvent(TOOLBAR_UPDATE_EVENT, store.player?.roomId)
+interface BannerProps {
+  banner: string
+  primeColor?: string
+  backColor?: string
+  mode: string
+  rows: number
 }
 
-export const setBrush = (newBrush: string) => {
-  localStorage.brush = newBrush
-  brush = newBrush
+interface BannerCellState {
+  character: string
+  color: string
+  backColor: string
+  sourceX: number
+  y: number
+  className: string
 }
 
-export const setBrushPrimeCol = (newCol: string) => {
-  localStorage.brushPrimeCol = newCol
-  brushPrimeCol = newCol
+interface NativeBannerState {
+  cells: HTMLSpanElement[]
+  cellStates: WeakMap<HTMLSpanElement, BannerCellState>
+  colorClasses: Map<string, string>
+  mode: string
+  styleElement: HTMLStyleElement
 }
 
-export const setBrushBackCol = (newCol: string) => {
-  localStorage.brushBackCol = newCol
-  brushBackCol = newCol 
+const nativeBannerStates = new WeakMap<HTMLDivElement, NativeBannerState>()
+
+const getBannerCell = (element: HTMLDivElement, target: EventTarget | null) => {
+  if (!(target instanceof HTMLSpanElement) || target.parentElement !== element) return
+  return nativeBannerStates.get(element)?.cellStates.get(target)
 }
 
-export const changeBanner = (newBanner: string) => {
-  switch(newBanner){
-    case "art":
-      bannerT = "art"
-      localStorage.bannerT = "art"
-      break;
-    case "music":
-      bannerT = "music"
-      localStorage.bannerT = "music"
-      break;
-    case "game":
-      bannerT = "game"
-      localStorage.bannerT = "game"
-      break;
-    default:
-      sendEvent(ERROR_EVENT, "invalid banner type")
-      break;
+const createBanner = () => {
+  const element = document.createElement("div")
+  element.id = "banner"
+  const styleElement = document.createElement("style")
+  document.head.append(styleElement)
+  nativeBannerStates.set(element, {
+    cells: [],
+    cellStates: new WeakMap(),
+    colorClasses: new Map(),
+    mode: "art",
+    styleElement,
+  })
+  element.addEventListener("contextmenu", event => event.preventDefault())
+
+  element.addEventListener("mousedown", event => {
+    const cell = getBannerCell(element, event.target)
+    const state = nativeBannerStates.get(element)
+    if (!cell || !state) return
+
+    if (event.buttons === 1) {
+      if (state.mode === "art") {
+        if (brushType === "draw") sendEvent(DRAW_EVENT, [cell.sourceX, cell.y, brush])
+        if (brushType === "color") sendEvent(DRAW_COLOR_EVENT, [cell.sourceX, cell.y, brushPrimeCol, brushBackCol])
+      } else if (state.mode === "music") {
+        sendEvent(COMPOSE_EVENT, [cell.sourceX, cell.y, brush])
+      } else if (state.mode === "game") {
+        sendEvent(CLICK_EVENT, [cell.sourceX, cell.y])
+      }
+    } else if (event.buttons === 2) {
+      if (brushType === "draw" || state.mode !== "art") setBrush(cell.character)
+      if (brushType === "color" && state.mode === "art") {
+        setBrushPrimeCol(cell.color)
+        setBrushBackCol(cell.backColor)
+      }
+    }
+  })
+
+  element.addEventListener("mouseover", event => {
+    const target = event.target
+    if (!getBannerCell(element, target) || !(target instanceof HTMLSpanElement)) return
+    target.textContent = brushType === "draw" ? brush : "+"
+    target.style.color = brushType === "color" ? brushPrimeCol : "var(--color-banner-cursor)"
+    target.style.backgroundColor = brushType === "color" ? brushBackCol : "var(--color-banner-cursor-back)"
+  })
+
+  element.addEventListener("mouseout", event => {
+    const target = event.target
+    const cell = getBannerCell(element, target)
+    if (!cell || !(target instanceof HTMLSpanElement)) return
+    target.textContent = cell.character
+    target.style.color = ""
+    target.style.backgroundColor = ""
+  })
+
+  return element
+}
+
+const updateBanner = (element: HTMLDivElement, { banner, primeColor, backColor, mode, rows }: BannerProps) => {
+  const state = nativeBannerStates.get(element)
+  if (!state) return
+  const characters = Array.from(banner)
+  const colors = mode === "art" ? primeColor?.split(",") : undefined
+  const backgroundColors = mode === "art" ? backColor?.split(",") : undefined
+  const cellCount = rows * BANNER_WIDTH
+
+  state.mode = mode
+  if (state.cells.length !== cellCount) {
+    const fragment = document.createDocumentFragment()
+    state.cells = []
+    state.cellStates = new WeakMap()
+    for (let y = 0; y < rows; y += 1) {
+      const rowLength = Math.min(BANNER_WIDTH, Math.max(0, characters.length - y * BANNER_WIDTH))
+      for (let x = 0; x < BANNER_WIDTH; x += 1) {
+        const cell = document.createElement("span")
+        state.cells.push(cell)
+        state.cellStates.set(cell, {
+          character: " ",
+          color: "",
+          backColor: "",
+          sourceX: rowLength - x - 1,
+          y,
+          className: "",
+        })
+        fragment.append(cell)
+      }
+      fragment.append(document.createElement("br"))
+    }
+    element.replaceChildren(fragment)
+  }
+
+  for (let position = 0; position < cellCount; position += 1) {
+    const x = position % BANNER_WIDTH
+    const y = Math.floor(position / BANNER_WIDTH)
+    const index = y * BANNER_WIDTH + BANNER_WIDTH - x - 1
+    const cell = state.cells[position]
+    const cellState = state.cellStates.get(cell)!
+    const character = characters[index] || " "
+    const color = colors?.[index] !== BANNER_FILL ? colors?.[index] || "" : ""
+    const background = backgroundColors?.[index] !== BANNER_FILL ? backgroundColors?.[index] || "" : ""
+
+    if (cellState.character !== character) {
+      cell.textContent = character
+      cellState.character = character
+    }
+    if (cellState.color !== color || cellState.backColor !== background) {
+      cellState.color = color
+      cellState.backColor = background
+      const colorKey = `${color}\u0000${background}`
+      let className = state.colorClasses.get(colorKey)
+      if (!className) {
+        className = `banner-cell-color-${state.colorClasses.size}`
+        const sheet = state.styleElement.sheet as CSSStyleSheet
+        const ruleIndex = sheet.insertRule(`#banner .${className}{}`, sheet.cssRules.length)
+        const rule = sheet.cssRules[ruleIndex] as CSSStyleRule
+        rule.style.color = color
+        rule.style.backgroundColor = background
+        state.colorClasses.set(colorKey, className)
+      }
+      if (cellState.className !== className) {
+        cell.className = className
+        cellState.className = className
+      }
+    }
   }
 }
 
@@ -88,25 +201,25 @@ export const changeBanner = (newBanner: string) => {
 export const Header: React.FC = () => {
   const [room, setRoom] = useState<Room | null>(null)
   const [arttab, setarttab] = useState(true)
-  const [music, setMusic] = useState<Music | null>(null)
   const [musictab, setmusictab] = useState(false)
-  const [game, setGame] = useState<Game | null>(null)
   const [gametab, setgametab] = useState(false)
   const [minimized, setMinimized] = useState(!!localStorage.getItem(BANNER_MINIMIZE_STORAGE_KEY) || false)
   const [inGame, setInGame] = useState(!!localStorage.getItem("inGame") || false)
-  R = room?.id
+  const wrapperRef = useRef<HTMLDivElement>(null)
+  const bannerRef = useRef<HTMLDivElement | null>(null)
+  const R = room?.id
+  const banner = bannerT === "music" ? store.music?.banner || room?.banner : bannerT === "game" ? store.game?.banner || "" : room?.banner
+  const bannerRows = room ? Math.min(Math.floor(room.banner.length / BANNER_WIDTH), BANNER_HEIGHT) : 0
 
   function bannerArt() {
-    bannerT = "art"
-    localStorage.bannerT = "art"  
+    changeBanner("art")
     sendEvent(CHANGE_BANNER_EVENT, R)
     setarttab(true)
     setmusictab(false)
     setgametab(false)
   }
   function bannerMusic() {
-    bannerT = "music"
-    localStorage.bannerT = "music"  
+    changeBanner("music")
     sendEvent(CHANGE_BANNER_EVENT, R)
     setarttab(false)
     setmusictab(true)
@@ -116,23 +229,22 @@ export const Header: React.FC = () => {
     const args = []
     args.push("game")
     sendEvent(GAME_EVENT,args)
-    bannerT = "game"
-    localStorage.bannerT = "game" 
-    sendEvent(CHANGE_BANNER_EVENT, R) 
+    changeBanner("game")
+    sendEvent(CHANGE_BANNER_EVENT, R)
     setarttab(false)
     setmusictab(false)
     setgametab(true)
   }
 
   useEffect(() => {
-    networkEmitter.on(ROOM_UPDATE_EVENT, (room: Room) => {
-      sendEvent(CHANGE_MUSIC_EVENT, room.id) 
-      sendEvent(ERROR_EVENT, "room update")
+    const updateRoom = (room: Room) => {
+      sendEvent(CHANGE_MUSIC_EVENT, room.id)
       setRoom(room)
-      setMusic(music)
-      setGame(game)
+      setInGame(Boolean(store.game))
       sendEvent(TOOLBAR_UPDATE_EVENT, room.id)
-    })
+    }
+    networkEmitter.on(ROOM_UPDATE_EVENT, updateRoom)
+    return () => { networkEmitter.off(ROOM_UPDATE_EVENT, updateRoom) }
   }, [])
 
   const toggleBanner = useCallback(() => {
@@ -144,140 +256,40 @@ export const Header: React.FC = () => {
       localStorage.setItem(BANNER_MINIMIZE_STORAGE_KEY, '1')
     }
   }, [minimized])
-  
-  const Banner: React.FC<{ room: Room }> = ({ room }) => {
-    const bannerParts: string[] = [] 
-    let colorParts: string[] = [] 
-    let backColorParts: string[] = [] 
 
-    const music = store.music
-    const game = store.game
-    let Mbanner = ""
-    if(music === undefined){
-      Mbanner = room.banner
-      bannerT = "art"
-      localStorage.bannerT = "art"
-    }else{
-      Mbanner = music.banner
-    } 
-    let Gbanner = ""
-    if(bannerT === "game"){
-    if(!game){
-      bannerT = "art"
-      localStorage.bannerT = "art"
-      setInGame(false)
-    }else{
-      Gbanner = game?.banner
-      setInGame(true)
-    }
-  }
-  
-    for (let i = 0; i < room.banner.length / BANNER_WIDTH && i < BANNER_HEIGHT; i++) {    
-      switch(bannerT){
-        case "art":
-          const artFrom = Array.from(room.banner);
-          bannerParts.push(artFrom.slice(i * BANNER_WIDTH, (i * BANNER_WIDTH) + BANNER_WIDTH).join(""))
-          if(room.primeColor)
-          colorParts.push(room.primeColor.split(",").slice(i * BANNER_WIDTH, (i * BANNER_WIDTH) + BANNER_WIDTH).reverse().join(","))
-          if(room.backColor)
-          backColorParts.push(room.backColor.split(",").slice(i * BANNER_WIDTH, (i * BANNER_WIDTH) + BANNER_WIDTH).reverse().join(","))
-          
-          break;
-        case "music":   
-        const musicFrom = Array.from(Mbanner);
-          bannerParts.push(musicFrom.slice(i * BANNER_WIDTH, (i * BANNER_WIDTH) + BANNER_WIDTH).join(""))
-
-          break;
-        case "game":   
-        const gameFrom = Array.from(Gbanner);
-          bannerParts.push(gameFrom.slice(i * BANNER_WIDTH, (i * BANNER_WIDTH) + BANNER_WIDTH).join(""))
-
-          break;
-      }
+  useEffect(() => {
+    if (!room || minimized) {
+      bannerRef.current?.remove()
+      return
     }
 
-    if(colorParts.length > 0)
-    colorParts = colorParts.join(",").split(",")
-    if(backColorParts.length > 0)
-    backColorParts = backColorParts.join(",").split(",")
-
-
-    const parts = bannerParts.map((part, y) => {
-      const usingArrayFrom = Array.from(part);
-      
-      return <>{
-        usingArrayFrom.reverse()
-          .map((character, x) => {
-            const [currentCharacter, setCurrentCharacter] = useState(character)
-            let currentColor = ""
-            let currentBackColor = ""
-            let brushColor = ""
-            let brushBackColor = ""
-            let brushCharacter = "+"
-            if(brushType === "color"){
-              brushColor = brushPrimeCol
-              brushBackColor = brushBackCol
-            }
-            if(brushType === "draw"){
-              brushCharacter = brush
-            }
-            if(bannerT === "art"){
-            if(colorParts.length > 0 && colorParts[x + (y * BANNER_WIDTH)] != BANNER_FILL)
-            currentColor = colorParts[x + (y * BANNER_WIDTH)]
-            if(backColorParts.length > 0 && backColorParts[x + (y * BANNER_WIDTH)] != BANNER_FILL)
-            currentBackColor = backColorParts[x + (y * BANNER_WIDTH)]
-            }
-            const [col, setCol] = useState(currentColor)
-            const [backCol, setBackCol] = useState(currentBackColor)
-            return <span
-              onMouseOver={() => {setCurrentCharacter(brushCharacter),setCol(brushColor),setBackCol(brushBackColor)}}
-              onMouseLeave={() => {setCurrentCharacter(character),setCol(currentColor),setBackCol(currentBackColor)}}
-              onContextMenu={(event) => event.preventDefault()}
-              
-              onMouseDown={(event) => {
-                if (event.buttons === 1) {
-                  switch(bannerT){
-                    case "art":
-                      if(brushType === "draw")
-                      sendEvent(DRAW_EVENT, [(usingArrayFrom.length - x - 1), y, brush])
-                      if(brushType === "color"){
-                      sendEvent(DRAW_COLOR_EVENT, [(usingArrayFrom.length - x - 1),y,brushPrimeCol,brushBackCol])
-                      }
-                      break;
-                    case "music":   
-                      sendEvent(COMPOSE_EVENT, [(usingArrayFrom.length - x - 1), y, brush])
-                      break;
-                    case "game":   
-                      sendEvent(CLICK_EVENT, [(usingArrayFrom.length - x - 1), y])
-                      break;
-                  }
-                } else if (event.buttons === 2) {
-                  if(brushType === "draw" || bannerT != "art")
-                  setBrush(character)
-                  if(brushType === "color" && bannerT === "art"){
-                  setBrushPrimeCol(currentColor)
-                  setBrushBackCol(currentBackColor)
-                  }
-                }
-              }}
-              style={{color:col, backgroundColor:backCol}}
-            >{minimized? null : currentCharacter}</span>
-          })
-      }<br /></> 
+    const element = bannerRef.current || createBanner()
+    bannerRef.current = element
+    if (!element.isConnected) wrapperRef.current?.append(element)
+    updateBanner(element, {
+      banner: banner || "",
+      primeColor: room.primeColor,
+      backColor: room.backColor,
+      mode: bannerT,
+      rows: bannerRows,
     })
-  
-    return <div id="banner">{parts}</div>
-  }
+  }, [banner, bannerRows, bannerT, minimized, room, room?.backColor, room?.primeColor])
+
+  useEffect(() => () => {
+    const element = bannerRef.current
+    element?.remove()
+    nativeBannerStates.get(element!)?.styleElement.remove()
+  }, [])
 
   return (
     <header id="header">
-      <div id="header-wrapper" style={minimized? {maxHeight:30} : {maxHeight:400}}>
+      <div id="header-wrapper" ref={wrapperRef} style={minimized? {maxHeight:30} : {maxHeight:400}}>
         <div className="banner">
     <h3 id="room-name">{room?.name}
         <div className="controls">
           <span id="mini_button"
-            title={`${minimized ? 'Expand' : 'Minimize'} banner`} 
-            className="minimize" 
+            title={`${minimized ? 'Expand' : 'Minimize'} banner`}
+            className="minimize"
             onClick={toggleBanner}
           >{minimized ? "+" : "-"}</span>
         </div>  </h3>
@@ -287,8 +299,7 @@ export const Header: React.FC = () => {
         <span id="banner-type" onClick={bannerGame}>{inGame ? gametab ? <mark>Game</mark> : "Game" : "..."}</span>
         </span> }
         </span>
-        </div>      
-        {(!minimized && room) && <Banner room={room} />}
+        </div>
       </div>
     </header>
   )

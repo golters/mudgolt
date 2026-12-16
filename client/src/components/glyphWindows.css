@@ -1,0 +1,32 @@
+.glyph-window {
+  position: fixed; inset: 15vh auto auto 15vw; margin: 0;
+  max-width: 90vw; max-height: 80vh; overflow: auto;
+  color: var(--color-input-text, #eee); background: var(--color-terminal-back, #111);
+  border: 2px solid currentColor; padding: 0; font-family: DOS16, monospace;
+  animation: glyph-window-open 180ms ease-out;
+  box-shadow: 3px 3px 0 #0008;
+}
+.glyph-window header { padding: .5em; cursor: move; touch-action: none; background: #ffffff18; }
+.glyph-window header button { float: right; }
+.glyph-window form { padding: 1em; }
+.glyph-window input { max-width: 100%; box-sizing: border-box; }
+.glyph-window button { cursor: pointer; }
+.glyph-window pre { white-space: pre; }
+.glyph-window[data-transition="1"], .glyph-window[data-transition="5"] { transform-origin: left; }
+.glyph-window[data-transition="2"], .glyph-window[data-transition="10"] { transform-origin: right; }
+.glyph-window[data-transition="3"], .glyph-window[data-transition="7"] { transform-origin: top; }
+.glyph-window[data-transition="4"], .glyph-window[data-transition="11"] { transform-origin: bottom; }
+@keyframes glyph-window-open { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .glyph-window { animation: none; } }
+.glyph-window[data-transition="0"], .glyph-window[data-transition="6"] { animation-name: glyph-window-radial; }
+.glyph-window[data-transition="1"], .glyph-window[data-transition="2"], .glyph-window[data-transition="5"], .glyph-window[data-transition="10"] { animation-name: glyph-window-horizontal; }
+.glyph-window[data-transition="3"], .glyph-window[data-transition="4"] { animation-name: glyph-window-vertical; }
+.glyph-window[data-transition="7"], .glyph-window[data-transition="11"] { animation-name: glyph-window-turn; }
+.glyph-window[data-transition="8"] { animation-name: glyph-window-heart; }
+.glyph-window[data-transition="9"], .glyph-window[data-transition="12"] { animation-name: glyph-window-fade; }
+@keyframes glyph-window-radial { from { clip-path: circle(0%); } to { clip-path: circle(150%); } }
+@keyframes glyph-window-horizontal { from { opacity: 0; transform: scaleX(0); } to { opacity: 1; transform: scaleX(1); } }
+@keyframes glyph-window-vertical { from { opacity: 0; transform: scaleY(0); } to { opacity: 1; transform: scaleY(1); } }
+@keyframes glyph-window-turn { from { opacity: 0; transform: rotate(-8deg) scale(.85); } to { opacity: 1; transform: none; } }
+@keyframes glyph-window-heart { from { clip-path: polygon(50% 80%, 20% 45%, 30% 20%, 50% 35%, 70% 20%, 80% 45%); opacity: 0; } to { clip-path: polygon(50% 100%, 0% 100%, 0% 0%, 50% 0%, 100% 0%, 100% 100%); opacity: 1; } }
+@keyframes glyph-window-fade { from { opacity: 0; } to { opacity: 1; } }
