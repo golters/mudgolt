@@ -1,3 +1,5 @@
+import type { Glyph } from "../../../@types/Glyph"
+import { GlyphText } from "./GlyphText"
 import React, { useEffect, useRef, useState } from "react"
 import { MESSAGE_MAX_LENGTH } from '../../../constants'
 import {
@@ -11,16 +13,18 @@ import {
 } from "./Markdown"
 import "./Terminal.css"
 
-const logs: (JSX.Element | string)[] = []
+const logs: (JSX.Element | string | Glyph[] | Glyph)[] = []
 
-export const pushToLog = (...elements: (JSX.Element | string)[]) => {
+export const pushToLog = (...elements: (JSX.Element | string | Glyph[] | Glyph)[]) => {
   logs.push(...elements)
+  if (logs.length > 500) logs.splice(0, logs.length - 500)
 
   commandEmitter.emit(LOG_EVENT)
 }
 
-export const pushErrorToLog = (...elements: (JSX.Element | string)[]) => {
-  logs.push(...elements.map(error => <span className="error-message">{error}</span>))
+export const pushErrorToLog = (...elements: (JSX.Element | string | Glyph[] | Glyph)[]) => {
+  logs.push(...elements.map(error => <span className="error-message">{Array.isArray(error) ? <GlyphText glyphs={error} /> : typeof error === "object" && "char" in error ? <GlyphText glyphs={[error]} /> : error}</span>))
+  if (logs.length > 500) logs.splice(0, logs.length - 500)
 
   commandEmitter.emit(LOG_EVENT)
 }
@@ -33,7 +37,7 @@ export const Terminal: React.FC = () => {
   const container = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLDivElement>(null)
 
-  const [logsState, setLogsState] = useState<(JSX.Element | string)[]>(logs)
+  const [logsState, setLogsState] = useState<(JSX.Element | string | Glyph[] | Glyph)[]>(logs)
   const [textLength, setTextLength] = useState(0)
 
   const scrollToBottom = () => {
@@ -91,13 +95,13 @@ export const Terminal: React.FC = () => {
 
           const text = event.clipboardData.getData("text/plain")
 
-          document.execCommand("insertHTML", false, text)
+          document.execCommand("insertText", false, text)
         }}
     
         onKeyDown={event => {
           switch (event.key) {
             case "Enter": {
-              if (!event.shiftKey) {
+              if (!event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
       
                 submit()
@@ -110,11 +114,12 @@ export const Terminal: React.FC = () => {
       />
     ))
 
-    commandEmitter.on(LOG_EVENT, () => {
+    const updateLogs = () => {
       setLogsState([...logs])
   
       scrollToBottomIfActive()
-    })
+    }
+    commandEmitter.on(LOG_EVENT, updateLogs)
 
     const onApplicationFocused = (event: MouseEvent | TouchEvent) => {
       if (
@@ -128,6 +133,12 @@ export const Terminal: React.FC = () => {
     window.addEventListener("resize", scrollToBottomIfActive)
     window.addEventListener("click", onApplicationFocused)
     window.addEventListener("touchstart", onApplicationFocused)
+    return () => {
+      commandEmitter.off(LOG_EVENT, updateLogs)
+      window.removeEventListener("resize", scrollToBottomIfActive)
+      window.removeEventListener("click", onApplicationFocused)
+      window.removeEventListener("touchstart", onApplicationFocused)
+    }
   }, [])
 
   useEffect(() => {
@@ -149,7 +160,7 @@ export const Terminal: React.FC = () => {
         if (typeof log === "string") {
           return <Markdown key={key} string={log} allowHtml />
         } else {
-          return <span key={key}>{log}</span>
+          return <span key={key}>{Array.isArray(log) ? <GlyphText glyphs={log} /> : "char" in log ? <GlyphText glyphs={[log]} /> : log}</span>
         }
       })}
 

@@ -1,3 +1,7 @@
+import { networkEmitter } from "../network/events"
+import { WINDOW_EVENT, NPC_UPDATE_EVENT } from "../../../events"
+import type { Npc } from "../../../@types"
+import { closeAllGlyphWindows, buildWindow, setWindowPortrait } from "./windowManager"
 import React, { useEffect } from "react";
 import "./explore.css";
 
@@ -32,6 +36,15 @@ const init = async () => {
 export const Explore: React.FC = () => {
   useEffect(() => {
     init().catch(console.error);
+    const openWindow = () => { buildWindow() }
+    const updatePortrait = (npcs: Npc[]) => setWindowPortrait(npcs[0]?.icon)
+    networkEmitter.on(WINDOW_EVENT, openWindow)
+    networkEmitter.on(NPC_UPDATE_EVENT, updatePortrait)
+    return () => {
+      networkEmitter.off(WINDOW_EVENT, openWindow)
+      networkEmitter.off(NPC_UPDATE_EVENT, updatePortrait)
+      closeAllGlyphWindows()
+    };
   }, []);
 
   return (

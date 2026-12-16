@@ -24,9 +24,6 @@ import { sendEvent } from "../../network"
 import {
   newWhisperWindow
 } from "../../components/windows"
-import Username from "src/commands/username"
-import { Color } from "src/commands/color"
-import { colorUtil } from "src/utils"
 import { itemRarity } from "../../../../constants"
 
 //make new function to lookat item.id in future
