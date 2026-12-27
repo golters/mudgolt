@@ -1,3 +1,5 @@
+import { Today } from "./ChatTimestamp"
+import { formatChatTime } from "../utils/chatTime"
 import React, { useEffect, useRef, useCallback, useState } from "react"
 import "./Toolbar.css"
 import { sendEvent } from "../network"
@@ -146,6 +148,7 @@ export let brushPrimeCol = localStorage.brushPrimeCol || ""
 export let brushBackCol = localStorage.brushBackCol || ""
 
 export const Toolbar: React.FC = () => { 
+  const today = React.useContext(Today)
   const [volume, setVolume] = useState(localStorage.volume*10)
   const [doors, setDoors] = useState<Door[] | null>(null)
   const [inventory, setInv] = useState<Item[] | null>(null)
@@ -940,23 +943,8 @@ function drawInbox(){
   }
   const Finbox = inbox.sort((a,b) => b.date - a.date)
   for(let i = 0; i < Finbox.length; i++){  
-  const formattedTimeParts = new Date(Finbox[i].date)
-    .toLocaleString()
-    .split(' ')
-    .slice(1, 3)
+    const timestamp = formatChatTime(Finbox[i].date, today)
 
-  const [formattedDate] = new Date(Finbox[i].date)
-    .toLocaleString()
-    .split(',')
-    .slice(0, 1)
-
-    formattedTimeParts[0] = formattedTimeParts[0].split(':').slice(0, 2).join(":")
-    
-  const timestamp = Date.now() - Finbox[i].date < 86400000
-    ? formattedTimeParts.join(" ")
-    : `${formattedDate} ${formattedTimeParts.join(" ")}`
-
-    
     const messageBox = document.createElement('span')
     messageBox.classList.add("message-box")
     const message = document.createElement('span')
