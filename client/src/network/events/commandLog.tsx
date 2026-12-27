@@ -1,3 +1,4 @@
+import { ChatTimestamp } from "../../components/ChatTimestamp"
 import {
   networkEmitter, NetworkEventHandler, 
 } from "./emitter"
@@ -22,25 +23,9 @@ const handler: NetworkEventHandler = ({ player, message, date}: Chat) => {
     return <img src={match[1]} />
   })
 
-  const formattedTimeParts = new Date(date)
-    .toLocaleString()
-    .split(' ')
-    .slice(1, 3)
-
-  const [formattedDate] = new Date(date)
-    .toLocaleString()
-    .split(',')
-    .slice(0, 1)
-
-    formattedTimeParts[0] = formattedTimeParts[0].split(':').slice(0, 2).join(":")
-    
-  const timestamp = Date.now() - date < 86400000
-    ? formattedTimeParts.join(" ")
-    : `${formattedDate} ${formattedTimeParts.join(" ")}`
-
     pushToLog(
       <span className="chat-message">
-    <span className="date" title={new Date(date).toLocaleString()}>[{timestamp}] </span>
+    <ChatTimestamp date={date} />
     <span style={{ fontStyle: "italic", opacity: "0.7" }}>{player.username} {message}{embeds}</span>
     </span>
     )

@@ -8,6 +8,7 @@ import "./explore.css";
 import { pushToLog, Terminal } from "./Terminal";
 import { networkTask, sendEvent } from "../network";
 import { Header } from "./Header";
+import { TodayProvider } from "./ChatTimestamp"
 import { Toolbar } from "./Toolbar";
 import "../commands";
 import { EVENT_EVENT } from "../../../events";
@@ -48,11 +49,11 @@ export const Explore: React.FC = () => {
   }, []);
 
   return (
-    <>
+    <TodayProvider>
       <Toolbar />
       <Header />
       <Terminal />
-    </>
+    </TodayProvider>
   );
 };
 
